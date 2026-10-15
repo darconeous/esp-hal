@@ -210,22 +210,13 @@ mod xtensa {
         )
     }
 
-    // The section `esp32_reset` is linked into.
-    #[cfg(esp32s3)]
-    macro_rules! reset_section {
-        () => {
-            ".rwtext"
-        };
-    }
-    #[cfg(not(esp32s3))]
-    macro_rules! reset_section {
-        () => {
-            ".text"
-        };
-    }
-
+    // The section switch must stay in the same block as the literals: rustc does not emit
+    // separate `global_asm!` items in source order.
     global_asm!(
-        concat!(".pushsection ", reset_section!(), ",\"ax\",@progbits"),
+        cfg_select! {
+            esp32s3 => ".pushsection .rwtext,\"ax\",@progbits",
+            _ => ".pushsection .text,\"ax\",@progbits",
+        },
         "
         .literal sym_stack_chk_guard, {__stack_chk_guard}
         .literal stack_guard_value, {stack_guard_value}
@@ -240,7 +231,6 @@ mod xtensa {
         __esp32_init = sym esp32_init,
     );
 
-    // Keep in step with `reset_section!`.
     #[cfg_attr(esp32s3, unsafe(link_section = ".rwtext"))]
     #[unsafe(export_name = "__pre_init")]
     #[unsafe(naked)]
