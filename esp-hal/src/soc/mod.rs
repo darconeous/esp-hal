@@ -129,8 +129,13 @@ mod xtensa {
         static mut __stack_chk_guard: u32;
     }
 
+    // `.literal` goes to the literal pool of the *current* section, and the
+    // order in which rustc emits module assembly is not specified, so each
+    // table names its section rather than inheriting one. `L32R` reaches
+    // only backward, so a pool must share its code's memory and precede it.
     global_asm!(
         "
+        .pushsection .text,\"ax\",@progbits
         .literal sym_init_persistent, {__init_persistent}
         .literal sym_xtensa_lx_rt_zero_fill, {_xtensa_lx_rt_zero_fill}
 
@@ -146,6 +151,7 @@ mod xtensa {
         .literal sym_rtc_slow_bss_end, {_rtc_slow_bss_end}
         .literal sym_rtc_slow_persistent_end, {_rtc_slow_persistent_end}
         .literal sym_rtc_slow_persistent_start, {_rtc_slow_persistent_start}
+        .popsection
         ",
         __init_persistent = sym __init_persistent,
         _xtensa_lx_rt_zero_fill = sym _xtensa_lx_rt_zero_fill,
@@ -204,13 +210,27 @@ mod xtensa {
         )
     }
 
+    // The section `esp32_reset` is linked into.
     #[cfg(esp32s3)]
-    global_asm!(".section .rwtext,\"ax\",@progbits");
+    macro_rules! reset_section {
+        () => {
+            ".rwtext"
+        };
+    }
+    #[cfg(not(esp32s3))]
+    macro_rules! reset_section {
+        () => {
+            ".text"
+        };
+    }
+
     global_asm!(
+        concat!(".pushsection ", reset_section!(), ",\"ax\",@progbits"),
         "
         .literal sym_stack_chk_guard, {__stack_chk_guard}
         .literal stack_guard_value, {stack_guard_value}
         .literal sym_esp32_init, {__esp32_init}
+        .popsection
         ",
         __stack_chk_guard = sym __stack_chk_guard,
         stack_guard_value = const esp_config::esp_config_int!(
@@ -220,6 +240,7 @@ mod xtensa {
         __esp32_init = sym esp32_init,
     );
 
+    // Keep in step with `reset_section!`.
     #[cfg_attr(esp32s3, unsafe(link_section = ".rwtext"))]
     #[unsafe(export_name = "__pre_init")]
     #[unsafe(naked)]
